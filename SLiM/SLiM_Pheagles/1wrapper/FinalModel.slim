@@ -1,0 +1,1271 @@
+// December 10, 2026; 
+// Goal: Detrimental to fitness, due to inbreeding. 
+
+// Initialization step
+
+initialize() {
+	
+	// Initialize R 
+	
+	
+	if (fileExists("/Library/Frameworks/R.framework/Resources/Rscript"))
+		defineConstant("RSCRIPT", "/Library/Frameworks/R.framework/Resources/Rscript");
+	else
+		stop("Couldn't find Rscript.");
+	
+	defineConstant("outPref_in", "/Users/alex/Desktop/SLiMEagle/TRYOUT/");
+	
+	defineConstant("outPref",
+		outPref_in + "result_seed" + asString(getSeed()));
+	
+	defineConstant("pngPath", outPref + "_livePlots.png");
+	
+	
+	
+	
+	defineConstant("coord_file_in","/Users/alex/Desktop/SLiMEagle/coords_SLiM_GCF_000247815.1_FicAlb1.5_chr12");
+	defineConstant("rho_file_in","/Users/alex/Desktop/SLiMEagle/out_rho4Ne_win2e+05_col.hun.snpPair_runALL_chr12.txt");
+	
+	catn("================================");
+	catn("RUNNING CURRENT SCRIPT");
+	catn("RHO FILE: " + rho_file_in);
+	catn("================================");
+	defineConstant("map_in","/Users/alex/Desktop/SLiMEagle/mindanao_green.txt");
+	defineConstant("K", 0.1); // carrying-capacity per pixel
+	
+	
+	
+	//Read burnin
+	defineConstant("burnin", "/Users/alex/Desktop/SLiMEagle/nov6burnin_fulloutput_gen10000.slim");
+	
+	
+	
+	defineConstant("del_selCoef_mean", -0.013);
+	defineConstant("del_selCoef_sd", 0.186);
+	
+	// mutation rate
+	defineConstant("mu", 1e-8);
+	
+	initializeSLiMModelType("nonWF");
+	initializeSLiMOptions(
+		keepPedigrees=T,
+		dimensionality="xy",
+		nucleotideBased=F
+		);
+	
+	// exon, introns and non coding coordinates and rho
+	coord_file = readFile("/Users/alex/Desktop/SLiMEagle/coords_SLiM_GCF_000247815.1_FicAlb1.5_chr12.txt");
+	// lenght of chr = last position of rho file
+	defineConstant("chromLen", asInteger(strsplit(coord_file[length(coord_file)-1],"\t")[4]));
+	defineConstant("seqLength", chromLen);
+	
+	mu_deleterious_intron=(40*mu)/100;
+	mu_deleterious_exon=(40*mu)/100;
+	
+	initializeMutationType("m1", 0.5, "f", 0.0);         // neutral
+	initializeMutationType("m2", 0.5, "g", asFloat(del_selCoef_mean), asFloat(del_selCoef_sd));  // deleterious
+	m1.convertToSubstitution = T;
+	m2.convertToSubstitution = F;
+	
+	initializeGenomicElementType("g1", c(m1,m2), c(0.6,0.4));  // exon
+	initializeGenomicElementType("g2", c(m1,m2), c(0.6,0.4));       // intron
+	initializeGenomicElementType("g3", m1, 1.0);       // intron
+	
+	mu_rates=c();
+	mu_ends=c();
+	for (coord_line in coord_file)
+	{
+		ROW = strsplit(coord_line, "\t");
+		feature = ROW[2];
+		
+		if(feature=="exon") {
+			initializeGenomicElement(g1, asInteger(ROW[3]), asInteger(ROW[4]));
+			mu_rates=c(mu_rates,mu_deleterious_exon);
+			mu_ends=c(mu_ends,asInteger(ROW[4]));
+		}
+		
+		if(feature=="intron") {
+			initializeGenomicElement(g2, asInteger(ROW[3]), asInteger(ROW[4]));
+			mu_rates=c(mu_rates,mu_deleterious_intron);
+			mu_ends=c(mu_ends,asInteger(ROW[4]));
+		
+		}
+		if(feature=="non_coding") {
+			initializeGenomicElement(g3, asInteger(ROW[3]), asInteger(ROW[4]));
+			mu_rates=c(mu_rates,0);
+			mu_ends=c(mu_ends,asInteger(ROW[4]));
+		}
+	
+	}
+	//	initializeMutationRate(mu_rates, mu_ends);
+	initializeMutationRate(mu);
+	
+	//	initializeRecombinationRate(1e-8);
+	
+	// recombination rate landscape
+	rho_file = readFile(rho_file_in);
+	rates = NULL;
+	ends = NULL;
+	
+	for (rho_line in rho_file)
+	{
+		components = strsplit(rho_line, "\t");
+		ends = c(ends, asInteger(components[2]));
+		rates = c(rates, asFloat(components[7]));
+	}
+	
+	defineConstant("recomb_ends", ends);
+	defineConstant("recomb_rates", rates);
+	initializeRecombinationRate(rates, ends);
+	
+	//initializeRecombinationRate(1e-8);            ///// Nominal Reacombination Rate
+	initializeSex();
+	
+	
+	// PARAMETERS
+	//
+	defineConstant("ID", 'SDM');
+	
+	if (exists('sigma')==0){
+		defineConstant("sigma", 2);
+	}
+	
+	//	if (exists('K')==0){
+	//		//		defineConstant("K", 0.061); // carrying-capacity total map
+	//		defineConstant("K", 0.02); // carrying-capacity per pixel
+	//	}
+	defineConstant("CC", 16000); // carrying-capacity per whole map
+	defineConstant("SD", 8);  // sigma_D, the dispersal distance
+	defineConstant("SI", 1.5);  // sigma_I, the spatial interaction distance
+	defineConstant("SM", 30);  // sigma_M, the mate choice distance
+	defineConstant("L", 2.8);    // mean lifetime
+	defineConstant("LT", c(rnorm(1,0.54,0.05),sort(rnorm(12,0.148,0.06)),rnorm(1,0.5,0.05), rnorm(1,0.75,0.05), 1.0));    // pink pigeon life table mortality
+	defineConstant("W", "NA");  // width and height of the simulated area
+	defineConstant("G", 1e8);  // genome length
+	defineConstant("FECUN", 1/L); // mean fecundity
+	defineConstant("RHO", FECUN/((1+FECUN) * K)); // constant in spatial competition function
+	defineConstant("prob_litter",c(rep(0,100),rpois(900,4.8))); // revised distribution May 2020-litter size prob distribution - wild
+	
+	//name output files
+	//defineConstant("outPref",outPref_in+"_K"+K+"_seed"+asString(getSeed()));
+	// prefix of the output file
+	
+	//"_K" + K +
+	
+	// spatial competition
+	initializeInteractionType(1, "xy", reciprocal=T, maxDistance=SI * 3);
+	i1.setInteractionFunction("n", (1.0/(2*PI*SI^2)), SI);
+	
+	// mate choice
+	initializeInteractionType(2, "xy", reciprocal=T, maxDistance=SM * 3, sexSegregation = "FM");
+	i2.setInteractionFunction("n", 1.0/(2*PI*SM^2), SM);
+	
+	// deleterious dominance coefficient distribution
+	delCoef=c(rexp(800,0.05),rexp(200,0.4));
+	delCoef=delCoef[delCoef<=0.5];
+	defineConstant("delCoef_distr", delCoef);
+
+}
+
+1 early() {
+	
+	sim.tag = 0;
+	
+	sim.readFromPopulationFile(burnin);
+	
+	for (ind in p1.individuals)
+	{
+		ind.setValue("Fped", -1.0);
+	}
+	
+	
+	m2Muts = sim.mutationsOfType(m2);
+	
+	assignedDom = 0;
+	
+	for (mut in m2Muts)
+	{
+		if (isNULL(mut.getValue("dom")))
+		{
+			mut.setValue(
+				"dom",
+				sample(asFloat(delCoef_distr), 1)
+				);
+			
+			assignedDom = assignedDom + 1;
+		}
+	}
+	
+	catn("Existing m2 mutations: " + m2Muts.size());
+	catn("Dominance values assigned: " + assignedDom);
+	
+	
+	//defineConstant("pngPath",
+	//writeTempFile("plot_", ".png", ""));
+	
+	// Open the live plot window ONCE.
+	if (exists("slimgui"))
+		slimgui.openDocument(pngPath);
+
+}
+
+// Initialize population history
+1 early() {
+	sim.setValue("popHistory", integer(0));
+}
+
+
+1:100 late() {
+	sim.tag=sim.tag+p1.individualCount;
+	sim.tag;
+	catn(sim.cycle + ": " + paste(sort(p1.individuals.age)));
+	//sim.addSubpop("p1", 500);
+	//p1.individuals.setSpatialPosition(p1.pointUniform(4120));
+}
+
+101 early() {
+	meanN=sim.tag/100;
+	defineConstant("BURN",asInteger(meanN*12));
+	defineConstant("END",asInteger(meanN*20));
+	community.rescheduleScriptBlock(s0,BURN,BURN);
+	community.rescheduleScriptBlock(s1,BURN+100,END);
+	community.rescheduleScriptBlock(s2,END,END);
+	print("BLOCKS");
+	print("burn");
+	print(s0);
+	print("end");
+	print(s2);
+}
+
+s0 100000000 late() {
+	print("Outoput BURN" + "\t" + sim.generation + "\t" + time() + "\t" + date());
+	sim.outputFull(outPref + "_fulloutput_gen"+sim.generation+".slim");
+	mut=unique(p1.genomes.mutationsOfType(m2));
+	id=mut.id;
+	pos=mut.position;
+	s=mut.selectionCoeff;
+	h=mut.getValue("dom");
+	freq=sim.mutationFrequencies(p1,mut);
+	out=sim.generation + "\t" + id + "\t" + pos + "\t" + s + "\t" + h + "\t" + freq;
+	writeFile(outPref + "_fulloutput_m2_gen"+sim.generation+".txt",out);
+}
+
+
+reproduction() {
+	
+	if (individual.age <= 3)
+		return;
+	
+	mate = i2.drawByStrength(individual, 1);  //Chose by strength of interaction (closer, more likely
+	if (mate.size()) {
+		// Male must also be older than 3
+		if (mate.age <= 3)
+			return;
+		nOff = sample(prob_litter, 1);
+		
+		
+		POS=individual.spatialPosition; //// position of birther
+		
+		CircleOne=c(c(SD,0),c(SD,SD),c(0,SD),c(-SD,SD),c(-SD,0),c(-SD,-SD),c(0,-SD),c(SD,-SD));  //// 8 points around individual at SD distance
+		
+		CircleTwo=c(c(SD*2,0),c(SD*2,SD*2),c(0,SD*2),c(-SD*2,SD*2),c(-SD*2,0),c(-SD*2,-SD*2),c(0,-SD*2),c(SD*2,-SD*2)); //Another ring twice as far out
+		
+		CircleThree=c(c(SD*3,0),c(SD*3,SD*3),c(0,SD*3),c(-SD*3,SD*3),c(-SD*3,0),c(-SD*3,-SD*3),c(0,-SD*3),c(SD*3,-SD*3)); //Another ring thrice as far out
+		
+		CircleFour=c(c(SD*4,0),c(SD*4,SD*4),c(0,SD*4),c(-SD*4,SD*4),c(-SD*4,0),c(-SD*4,-SD*4),c(0,-SD*4),c(SD*4,-SD*4));  //Another ring quadrice as far out
+		AngleOfPositions=c(0,45,90,135,180,225,270,315);
+		
+		
+		for (i in seqLen(nOff)) {
+			
+			ChoiceONE=c();
+			ChoiceTWO=c();
+			ChoiceTHREE=c();
+			ChoiceFOUR=c();
+			
+			for (x in seq(1,length(CircleOne),2)){
+				
+				CIRCLEHERE=c(CircleOne[x-1],CircleOne[x]);
+				POSHERE=(POS+CIRCLEHERE);                                    //// Position in circle around individual
+				RESOURCE=p1.spatialMapValue("map1", POSHERE);                //// Resource at position
+				ChoiceONE=c(ChoiceONE,RESOURCE);	                             //// add it to choice
+				
+				CIRCLEHERE=c(CircleTwo[x-1],CircleTwo[x]);
+				POSHERE=(POS+CIRCLEHERE);                                    //// Position in circle around individual
+				RESOURCE=p1.spatialMapValue("map1", POSHERE);                //// Resource at position
+				ChoiceTWO=c(ChoiceTWO,RESOURCE);	                             //// add it to choice
+				
+				CIRCLEHERE=c(CircleThree[x-1],CircleThree[x]);
+				POSHERE=(POS+CIRCLEHERE);                                    //// Position in circle around individual
+				RESOURCE=p1.spatialMapValue("map1", POSHERE);                //// Resource at position
+				ChoiceTHREE=c(ChoiceTHREE,RESOURCE);	                             //// add it to choice
+				
+				CIRCLEHERE=c(CircleFour[x-1],CircleFour[x]);
+				POSHERE=(POS+CIRCLEHERE);                                    //// Position in circle around individual
+				RESOURCE=p1.spatialMapValue("map1", POSHERE);                //// Resource at position
+				ChoiceFOUR=c(ChoiceFOUR,RESOURCE);	                             //// add it to choice
+			
+			
+			}
+			
+			//calculate means for directions, weight  closer points more
+			spokeone=pmax(0.001,mean(c(ChoiceONE[0],ChoiceONE[0],ChoiceONE[0],ChoiceONE[0],ChoiceTWO[0],
+				ChoiceTWO[0],ChoiceTWO[0],ChoiceTHREE[0],ChoiceTHREE[0],ChoiceFOUR[0])));
+			spoketwo=pmax(0.001,mean(c(ChoiceONE[1],ChoiceONE[1],ChoiceONE[1],ChoiceONE[1],ChoiceTWO[1],
+				ChoiceTWO[1],ChoiceTWO[1],ChoiceTHREE[1],ChoiceTHREE[1],ChoiceFOUR[1])));
+			spokethree=pmax(0.001,mean(c(ChoiceONE[2],ChoiceONE[2],ChoiceONE[2],ChoiceONE[2],ChoiceTWO[2],
+				ChoiceTWO[2],ChoiceTWO[2],ChoiceTHREE[2],ChoiceTHREE[2],ChoiceFOUR[2])));
+			spokefour=pmax(0.001,mean(c(ChoiceONE[3],ChoiceONE[3],ChoiceONE[3],ChoiceONE[3],ChoiceTWO[3],
+				ChoiceTWO[3],ChoiceTWO[3],ChoiceTHREE[3],ChoiceTHREE[3],ChoiceFOUR[3])));
+			spokefive=pmax(0.001,mean(c(ChoiceONE[4],ChoiceONE[4],ChoiceONE[4],ChoiceONE[4],ChoiceTWO[4],
+				ChoiceTWO[4],ChoiceTWO[4],ChoiceTHREE[4],ChoiceTHREE[4],ChoiceFOUR[4])));
+			spokesix=pmax(0.001,mean(c(ChoiceONE[5],ChoiceONE[5],ChoiceONE[5],ChoiceONE[5],ChoiceTWO[5],
+				ChoiceTWO[5],ChoiceTWO[5],ChoiceTHREE[5],ChoiceTHREE[5],ChoiceFOUR[5])));
+			spokeseven=pmax(0.001,mean(c(ChoiceONE[6],ChoiceONE[6],ChoiceONE[6],ChoiceONE[6],ChoiceTWO[6],
+				ChoiceTWO[6],ChoiceTWO[6],ChoiceTHREE[6],ChoiceTHREE[6],ChoiceFOUR[6])));
+			spokeeight=pmax(0.001,mean(c(ChoiceONE[7],ChoiceONE[7],ChoiceONE[7],ChoiceONE[7],ChoiceTWO[7],
+				ChoiceTWO[7],ChoiceTWO[7],ChoiceTHREE[7],ChoiceTHREE[7],ChoiceFOUR[7])));
+			
+			
+			Choices = c(spokeone,spoketwo,spokethree,spokefour,spokefive,spokesix,spokeseven,spokeeight); //compile directions
+			BEST=sample(seq(0,7),1,F,Choices); //// pick direction to move, chance of picking is scaled by enviroment of that direction
+			Gamma = rnorm(1, 0, SD);           //// find new position towards the best choice
+			Theta1 = runif(1, ( AngleOfPositions[BEST] - 22.5), AngleOfPositions[BEST] + 22.5);   //// using this equation Xnew = Xold + Gamma*theta
+			
+			pos= POS + c((Gamma*cos(Theta1)),(Gamma*sin(Theta1))); //// the new position
+			
+			
+			if (p1.pointInBounds(pos)) { //// Check if new position is within bounds, make birth happen
+				// Estimate pedigree inbreeding of offspring.
+				parentRelatedness = individual.relatedness(mate);
+				
+				offspringF = parentRelatedness / 2.0;
+				
+				// Produce offspring.
+				offspring = subpop.addCrossed(individual, mate);
+				
+				// Store estimated pedigree F in the offspring.
+				offspring.setValue("Fped", offspringF);
+				
+				offspring.setSpatialPosition(pos);
+			}
+		
+		
+		}
+	}
+	return;
+
+}
+
+//// vary dominance coefficients
+mutation(m2) {
+	//	mut.setValue("dom", sample(runif(1,0,0.5));
+	//mut.setValue("dom", (0.5/(1+7071.07*(mut.selectionCoeff*-1))));
+	mut.setValue("dom", sample(asFloat(delCoef_distr),1));
+	//	mut.setValue("dom", runif(1));
+	return T;
+}
+
+
+// Inbreeding depression through recessive deleterious mutations
+
+
+
+mutationEffect(m2) {
+	
+	h = mut.getValue("dom");
+	
+	// Fallback if a mutation has no dominance value.
+	if (isNULL(h))
+	{
+		h = sample(asFloat(delCoef_distr), 1);
+		
+		mut.setValue("dom", h);
+	}
+	
+	if (homozygous)
+		return 1.0 + mut.selectionCoeff;
+	
+	else
+		return 1.0 + h * mut.selectionCoeff;
+}
+
+1 early() {
+	
+	
+	// make file headers
+	// age and  mortality metrics
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "pi" +"\t"+ "N";
+	//writeFile(outPref + "_NeutPi_all.txt",HEAD,append=F);
+	
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "pi" + "\t"+ "sampleSize" + "\t" + "coords";
+	//writeFile(outPref + "_NeutPi_spatialSample.txt",HEAD,append=F);
+	
+	
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "N" +"\t"+ "mutCount" +"\t"+ "mutFixed" +"\t"+ "meanHet" +"\t"+ "loadHomo" +"\t"+ "loadHetero" +"\t"+ "load" +"\t"+ "totalLoad" +"\t"+ "relzLoad" +"\t"+ "mskLoad";
+	//writeFile(outPref + "_summaryLoad.txt",HEAD,append=F);
+	
+	//sim.readFromPopulationFile(burnin); //read file
+	
+	defineConstant("POP", 16000);
+	//	defineConstant("POP", 16000);
+	//sim.addSubpop("p1", POP); //// Initial Size
+	//p1.individuals.age = rdunif(POP, min=0, max=15);
+	
+	//
+	//
+	
+	
+	lines = readFile(map_in);
+	
+	X = NULL;
+	
+	for (line in lines)
+	{
+		values = strsplit(line, "\t");
+		X = c(X, values);
+	}
+	
+	X = asFloat(X);
+	
+	catn("Values read: " + size(X));
+	
+	X = matrix(X, nrow=1244, ncol=1398, byrow=T);
+	
+	p1.setSpatialBounds(c(0,0,1398,1244));
+	
+	
+	// Define the map and set its colors
+	habitatMap = p1.defineSpatialMap(
+		"habitat",
+		"xy",
+		X,
+		interpolate=T,
+		valueRange=c(0.0, 1.0),
+		colors=c("white", "black")
+		);
+	
+	//habitatMap.interpolate(15, method="cubic"); //New
+	
+	p1.setValue("ENV_MATRIX",X);
+	p1.defineSpatialMap("map1", "xy", X, interpolate=T,valueRange=range(X), colors=c("blue","green"));
+	
+	
+	//
+	//
+	//
+	for (ind in p1.individuals) { //// Set up Population
+		ENV=0;
+		while (ENV<=0.05){
+			
+			POS=p1.pointUniform();
+			ENV= p1.spatialMapValue("map1", POS);
+		}
+		
+		
+		ind.setSpatialPosition(POS);
+	
+	}
+	i1.evaluate(p1);
+
+
+}
+
+
+//Initial pop gen and map readn (EDITING HERE)
+1 early() {
+	
+	
+	// make file headers
+	// age and  mortality metrics
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "pi" +"\t"+ "N";
+	//writeFile(outPref + "_NeutPi_all.txt",HEAD,append=F);
+	
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "pi" + "\t"+ "sampleSize" + "\t" + "coords";
+	//writeFile(outPref + "_NeutPi_spatialSample.txt",HEAD,append=F);
+	
+	
+	HEAD="gen" +"\t"+ "pop" +"\t"+ "N" +"\t"+ "mutCount" +"\t"+ "mutFixed" +"\t"+ "meanHet" +"\t"+ "loadHomo" +"\t"+ "loadHetero" +"\t"+ "load" +"\t"+ "totalLoad" +"\t"+ "relzLoad" +"\t"+ "mskLoad";
+	//writeFile(outPref + "_summaryLoad.txt",HEAD,append=F);
+	
+	
+	
+	//sim.readFromPopulationFile(burnin); //read file
+	
+	//defineConstant("POP", 16000);
+	//	defineConstant("POP", 16000);
+	//sim.addSubpop("p1", POP); //// Initial Size
+	//p1.individuals.age = rdunif(POP, min=0, max=15);
+	
+	//
+	//
+	
+	
+	lines = readFile(map_in);
+	
+	X = NULL;
+	
+	for (line in lines)
+	{
+		values = strsplit(line, "\t");
+		X = c(X, values);
+	}
+	
+	X = asFloat(X);
+	
+	catn("Values read: " + size(X));
+	
+	X = matrix(X, nrow=1244, ncol=1398, byrow=T);
+	
+	p1.setSpatialBounds(c(0,0,1398,1244));
+	
+	
+	// Define the map and set its colors
+	habitatMap = p1.defineSpatialMap(
+		"habitat",
+		"xy",
+		X,
+		interpolate=T,
+		valueRange=c(0.0, 1.0),
+		colors=c("white", "black")
+		);
+	
+	habitatMap.interpolate(15, method="cubic"); //New
+	
+	p1.setValue("ENV_MATRIX",X);
+	p1.defineSpatialMap("map1", "xy", X, interpolate=T,valueRange=range(X), colors=c("blue","green"));
+	
+	
+	//
+	//
+	//
+	for (ind in p1.individuals) { //// Set up Population
+		ENV=0;
+		while (ENV<=0.05){
+			
+			POS=p1.pointUniform();
+			ENV= p1.spatialMapValue("map1", POS);
+		}
+		
+		
+		ind.setSpatialPosition(POS);
+	
+	}
+	i1.evaluate(p1);
+
+
+}
+
+
+early() {
+	
+	i1.evaluate(p1);
+	
+	inds = p1.individuals;
+	
+	competition = i1.totalOfNeighborStrengths(inds);
+	
+	location = inds.spatialPosition; // Get x and y coordinates
+	
+	optimum = p1.spatialMapValue("map1", location) + 0.00001;
+	
+	ages = inds.age;
+	
+	// ------------------------------------------------
+	// Age-specific mortality schedule (ages 0–40)
+	// ------------------------------------------------
+	
+	prob_mort = c(
+		rnorm(1, 0.54, 0.05),             // Age 0
+		sort(rnorm(12, 0.148, 0.06)),     // Ages 1–12
+		rnorm(1, 0.50, 0.05),             // Age 13
+		rnorm(1, 0.75, 0.05),             // Age 14
+		rep(0.75, 25),                    // Ages 15–39
+		1.0                               // Age 40
+		);
+	
+	// Keep mortality probabilities between 0 and 1
+	prob_mort = pmin(1.0, pmax(0.0, prob_mort));
+	
+	// Apply age-specific mortality
+	mortality = prob_mort[ages];
+	
+	survival = 1.0 - mortality;
+	
+	// Maximum age cap
+	MAX_AGE = 40;
+	
+	survival[ages >= MAX_AGE] = 0.0;
+	
+	// ------------------------------------------------
+	// Calculate individual fitness scaling
+	// ------------------------------------------------
+	
+	endfit = pmin(
+		0.95,
+		(optimum / (optimum + RHO * competition)) * survival
+		);
+	
+	inds.fitnessScaling = endfit;
+	
+	sim.setValue("currentMeanFit", mean(inds.fitnessScaling));
+	
+	// ------------------------------------------------
+	// Calculate population-level neutral heterozygosity
+	// ------------------------------------------------
+	
+	neutralMutations = sim.mutationsOfType(m1);
+	
+	if (neutralMutations.size() > 0) {
+		
+		neutralFreq = sim.mutationFrequencies(p1, neutralMutations);
+		
+		heterozygosity = mean(2.0 * neutralFreq * (1.0 - neutralFreq));
+		
+		// Count segregating neutral mutation sites.
+		currentNeutralCount = sum(neutralFreq > 0.0 & neutralFreq < 1.0);
+	
+	}
+	else {
+		
+		heterozygosity = 0.0;
+		currentNeutralCount = 0;
+	
+	}
+	
+	sim.setValue("currentHet", heterozygosity);
+	sim.setValue("currentNeutralCount", currentNeutralCount);
+	
+	// ------------------------------------------------
+	// Calculate individual-based neutral heterozygosity
+	// ------------------------------------------------
+	
+	currentNeutHet = getNeutHet(p1);
+	
+	sim.setValue("currentNeutHet", currentNeutHet);
+	
+	currentF = calcInbreedingF(p1);
+	
+	sim.setValue("currentF", currentF);
+	
+	
+	// ------------------------------------------------
+	// Mean pedigree inbreeding of newly born offspring
+	// ------------------------------------------------
+	
+	newborns = p1.individuals[p1.individuals.age == 0];
+	
+	if (size(newborns) > 0)
+	{
+		newbornF = newborns.getValue("Fped");
+		
+		validF = newbornF[newbornF >= 0];
+		
+		if (size(validF) > 0)
+			currentPedigreeF = mean(validF);
+		else
+			currentPedigreeF = -0.000001;
+	}
+	else
+	{
+		currentPedigreeF = -0.000001;
+	}
+	
+	sim.setValue("currentPedigreeF", currentPedigreeF);
+	
+	// ------------------------------------------------
+	// Output per-generation statistics
+	// ------------------------------------------------
+	
+	
+	// Calculate mean m2 selection-weighted load.
+	
+	currentM2Load = calcM2WeightedLoad(p1);
+	
+	sim.setValue("currentM2Load", currentM2Load);
+	
+	
+	if (sim.cycle % 100 == 0) {
+		
+		print("Gen:  " + sim.cycle);
+		
+		print("Date:  " + date());
+		
+		print("Time:  " + time());
+		
+		print("Pop:  " + p1.individualCount);
+		
+		print("comp:  " + mean(competition));
+		
+		print("Mean fit: " + mean(p1.individuals.fitnessScaling));
+		
+		print("Mean neutral heterozygosity: " + heterozygosity);
+		
+		print("Mean individual-based neutral heterozygosity: " + currentNeutHet);
+		
+		print("memory usage: " + usage()/1000 + "Gb");
+	
+	}
+
+}
+
+
+
+
+1: late() {
+	// to be ready for mate choice
+	i2.evaluate(p1);
+}
+
+
+
+1:late() {
+	
+	catn("================================");
+	catn("TICK: " + sim.cycle);
+	catn("Population: " + p1.individualCount);
+	
+	if (p1.individualCount > 0) {
+		
+		inds = p1.individuals;
+		
+		catn("Minimum age: " + min(inds.age));
+		catn("Maximum age: " + max(inds.age));
+		catn("Mean age: " + mean(inds.age));
+		
+		catn("Age 0: " + sum(inds.age == 0));
+		catn("Age 1: " + sum(inds.age == 1));
+		catn("Age 2: " + sum(inds.age == 2));
+		catn("Age 3: " + sum(inds.age == 3));
+		catn("Age 4+: " + sum(inds.age >= 4));
+		
+		catn("Eligible females: " +
+			sum(inds.sex == "F" & inds.age >= 4));
+		
+		catn("Eligible males: " +
+			sum(inds.sex == "M" & inds.age >= 4));
+		
+		catn("Mean fitness scaling: " +
+			mean(inds.fitnessScaling));
+	}
+	
+	catn("================================");
+	
+	i2.evaluate(p1);
+}
+
+
+2:late() {
+	
+	if (p1.individualCount <= 1) {
+		
+		print("Population Total Collapse");
+		
+		sim.simulationFinished();
+	
+	}
+}
+
+
+
+// Generating the values needed for the R output 
+
+function (f)getNeutHet(o pop) {
+	total = 0.0;
+	inds = pop.individuals;
+	size = inds.size();
+	
+	if (size == 0)
+		return 0.0;
+	
+	for (ind in inds) {
+		// Retrieve mutations from both haplosomes
+		muts0 = ind.haplosomes[0].mutations;
+		muts1 = ind.haplosomes[1].mutations;
+		
+		// Keep neutral mutations only
+		muts0 = muts0[muts0.mutationType == m1];
+		muts1 = muts1[muts1.mutationType == m1];
+		
+		// Count shared neutral mutations
+		shared_count = sum(match(muts0, muts1) >= 0);
+		
+		// Count unshared neutral mutations
+		unshared_count = muts0.size() + muts1.size() - 2 * shared_count;
+		
+		// Individual nucleotide heterozygosity
+		pi_ind = unshared_count / (sim.chromosome.lastPosition + 1);
+		
+		total = total + pi_ind;
+	}
+	
+	// Average across the population
+	pi = total / size;
+	
+	return pi;
+}
+
+
+function (float)calcM2Stats(o<Subpopulation>$ pop)
+{
+	muts = sim.mutationsOfType(m2);
+	
+	// Return zeros if there are no m2 mutations.
+	if (muts.size() == 0)
+		return c(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+	
+	// Count the copies of each mutation in the population.
+	freqs = sim.mutationFrequencies(pop, muts);
+	
+	// Number of distinct segregating mutations.
+	mutationCount = sum(freqs > 0);
+	
+	// Total number of mutation copies.
+	totalCopies = sum(freqs) * 2 * pop.individualCount;
+	
+	// Mean allele frequency among segregating mutations.
+	meanFreq = mean(freqs[freqs > 0]);
+	
+	// Count homozygous and heterozygous m2 mutation copies.
+	homozygousCopies = 0;
+	heterozygousCopies = 0;
+	
+	for (ind in pop.individuals)
+	{
+		muts0 = ind.haplosomes[0].mutations;
+		muts1 = ind.haplosomes[1].mutations;
+		
+		muts0 = muts0[muts0.mutationType == m2];
+		muts1 = muts1[muts1.mutationType == m2];
+		
+		shared = sum(match(muts0, muts1) >= 0);
+		
+		homozygousCopies = homozygousCopies + shared;
+		
+		heterozygousCopies = heterozygousCopies +
+			muts0.size() + muts1.size() - 2 * shared;
+	}
+	
+	// Mean number of m2 mutations per individual.
+	meanCopies = totalCopies / pop.individualCount;
+	
+	return c(
+		mutationCount,
+		totalCopies,
+		meanFreq,
+		homozygousCopies,
+		heterozygousCopies,
+		meanCopies
+		);
+}
+
+
+
+function (float)calcM2WeightedLoad(o<Subpopulation>$ pop)
+{
+	if (pop.individualCount == 0)
+		return 0.0;
+	
+	totalLoad = 0.0;
+	
+	for (ind in pop.individuals)
+	{
+		muts0 = ind.haplosomes[0].mutations;
+		muts1 = ind.haplosomes[1].mutations;
+		
+		muts0 = muts0[muts0.mutationType == m2];
+		muts1 = muts1[muts1.mutationType == m2];
+		
+		individualLoad = 0.0;
+		
+		// Mutations on haplosome 1.
+		for (mut in muts0)
+		{
+			isHomozygous = (sum(match(mut, muts1) >= 0) > 0);
+			
+			s = mut.selectionCoeff;
+			h = mut.getValue("dom");
+			
+			if (isNULL(h))
+			{
+				h = sample(asFloat(delCoef_distr), 1);
+				mut.setValue("dom", h);
+			}
+			
+			if (isHomozygous)
+				individualLoad = individualLoad - s;
+			else
+				individualLoad = individualLoad - h * s;
+		}
+		
+		// Mutations found only on haplosome 2.
+		for (mut in muts1)
+		{
+			isOnHaplosome0 = (sum(match(mut, muts0) >= 0) > 0);
+			
+			if (!isOnHaplosome0)
+			{
+				s = mut.selectionCoeff;
+				h = mut.getValue("dom");
+				
+				if (isNULL(h))
+				{
+					h = sample(asFloat(delCoef_distr), 1);
+					mut.setValue("dom", h);
+				}
+				
+				individualLoad = individualLoad - h * s;
+			}
+		}
+		
+		totalLoad = totalLoad + individualLoad;
+	}
+	
+	return totalLoad / pop.individualCount;
+}
+
+
+function (float)calcInbreedingF(o<Subpopulation>$ pop)
+{
+	if (pop.individualCount == 0)
+		return NAN;
+	
+	// Retrieve neutral mutations.
+	muts = sim.mutationsOfType(m1);
+	
+	if (muts.size() == 0)
+		return NAN;
+	
+	// Expected heterozygosity from population allele frequencies.
+	freqs = sim.mutationFrequencies(pop, muts);
+	
+	expectedHet = sum(2.0 * freqs * (1.0 - freqs));
+	
+	if (expectedHet == 0.0)
+		return NAN;
+	
+	// Calculate observed heterozygosity.
+	observedHet = 0.0;
+	
+	for (ind in pop.individuals)
+	{
+		muts0 = ind.haplosomes[0].mutations;
+		muts1 = ind.haplosomes[1].mutations;
+		
+		muts0 = muts0[muts0.mutationType == m1];
+		muts1 = muts1[muts1.mutationType == m1];
+		
+		shared = sum(match(muts0, muts1) >= 0);
+		
+		unshared = muts0.size() + muts1.size() - 2 * shared;
+		
+		observedHet = observedHet + unshared;
+	}
+	
+	observedHet = observedHet / pop.individualCount;
+	
+	// Population inbreeding coefficient.
+	F_in = 1.0 - (observedHet / expectedHet);
+	
+	return F_in;
+}
+
+
+
+// Plotting things using R 
+// Initialize history
+1 early() {
+	sim.setValue("generations", integer(0));
+	sim.setValue("population", integer(0));
+	sim.setValue("meanFit", NULL);
+	sim.setValue("hetHistory", NULL);
+	sim.setValue("neutralCountHistory", integer(0));
+	sim.setValue("neutHetHistory", NULL);  // New: individual-based neutral heterozygosity
+	sim.setValue("m2CountHistory", integer(0));
+	sim.setValue("m2HomozygousHistory", float(0));
+	sim.setValue("m2HeterozygousHistory", float(0));
+	sim.setValue("m2MeanFreqHistory", float(0));
+	sim.setValue("m2Load", NULL);
+	
+	sim.setValue("inbreedingHistory", NULL);
+	sim.setValue("pedigreeFHistory", NULL);
+
+
+}
+
+1: late() {
+	
+	// Retrieve previous data
+	generations = sim.getValue("generations");
+	population = sim.getValue("population");
+	meanFit = sim.getValue("meanFit");
+	hetHistory = sim.getValue("hetHistory");
+	neutralCountHistory = sim.getValue("neutralCountHistory");
+	neutHetHistory = sim.getValue("neutHetHistory");
+	currentM2Load = sim.getValue("currentM2Load");
+	m2Load = sim.getValue("m2Load");
+	inbreedingHistory = sim.getValue("inbreedingHistory");
+	pedigreeFHistory = sim.getValue("pedigreeFHistory");
+	
+	
+	currentMeanFit = sim.getValue("currentMeanFit");
+	currentHet = sim.getValue("currentHet");
+	currentNeutralCount = sim.getValue("currentNeutralCount");
+	currentNeutHet = sim.getValue("currentNeutHet");
+	if (isNULL(m2Load))
+		m2Load = c(currentM2Load);
+	else
+		m2Load = c(m2Load, currentM2Load);
+	currentF = sim.getValue("currentF");
+	
+	
+	
+	
+	// ------------------------------------------------
+	// Calculate deleterious m2 mutation statistics
+	// ------------------------------------------------
+	
+	m2Stats = calcM2Stats(p1);
+	
+	sim.setValue("currentM2Count", m2Stats[0]);
+	sim.setValue("currentM2Copies", m2Stats[1]);
+	sim.setValue("currentM2MeanFreq", m2Stats[2]);
+	sim.setValue("currentM2Homozygous", m2Stats[3]);
+	sim.setValue("currentM2Heterozygous", m2Stats[4]);
+	sim.setValue("currentM2MeanCopies", m2Stats[5]);
+	
+	
+	// Record current generation, population, and average fitness
+	generations = c(generations, sim.cycle - 10000);
+	population = c(population, p1.individualCount);
+	meanFit = c(meanFit, currentMeanFit);
+	hetHistory = c(hetHistory, currentHet);
+	neutralCountHistory = c(neutralCountHistory, currentNeutralCount);
+	neutHetHistory = c(neutHetHistory, currentNeutHet);
+	
+	// Save history
+	sim.setValue("generations", generations);
+	sim.setValue("population", population);
+	sim.setValue("meanFit", meanFit);
+	sim.setValue("hetHistory", hetHistory);
+	sim.setValue("neutralCountHistory", neutralCountHistory);
+	sim.setValue("neutHetHistory", neutHetHistory);
+	sim.setValue("m2Load", m2Load);
+	
+	// For Deleterious mutations
+	// Retrieve m2 histories
+	m2CountHistory = sim.getValue("m2CountHistory");
+	m2HomozygousHistory = sim.getValue("m2HomozygousHistory");
+	m2HeterozygousHistory = sim.getValue("m2HeterozygousHistory");
+	m2MeanFreqHistory = sim.getValue("m2MeanFreqHistory");
+	
+	// Retrieve current m2 statistics
+	m2Count = sim.getValue("currentM2Count");
+	m2Homozygous = sim.getValue("currentM2Homozygous");
+	m2Heterozygous = sim.getValue("currentM2Heterozygous");
+	m2MeanFreq = sim.getValue("currentM2MeanFreq");
+	
+	// Append current values
+	m2CountHistory = c(m2CountHistory, m2Count);
+	m2HomozygousHistory = c(m2HomozygousHistory, m2Homozygous);
+	m2HeterozygousHistory = c(m2HeterozygousHistory, m2Heterozygous);
+	m2MeanFreqHistory = c(m2MeanFreqHistory, m2MeanFreq);
+	// Append current inbreeding coefficient.
+	if (isNULL(inbreedingHistory))
+		inbreedingHistory = c(currentF);
+	else
+		inbreedingHistory = c(inbreedingHistory, currentF);
+	
+	// Append current pedigree F.
+	currentPedigreeF = sim.getValue("currentPedigreeF");
+	
+	if (isNULL(pedigreeFHistory))
+		pedigreeFHistory = c(currentPedigreeF);
+	else
+		pedigreeFHistory = c(pedigreeFHistory, currentPedigreeF);
+	
+	// Save histories
+	sim.setValue("m2CountHistory", m2CountHistory);
+	sim.setValue("m2HomozygousHistory", m2HomozygousHistory);
+	sim.setValue("m2HeterozygousHistory", m2HeterozygousHistory);
+	sim.setValue("m2MeanFreqHistory", m2MeanFreqHistory);
+	sim.setValue("inbreedingHistory", inbreedingHistory);
+	sim.setValue("pedigreeFHistory", pedigreeFHistory);
+	
+	// Generate R script
+	rstr = paste('{',
+		
+		'x <- c(' + paste(generations, sep=", ") + ')',
+		'y <- c(' + paste(population, sep=", ") + ')',
+		'y2 <- c(' + paste(meanFit, sep=", ") + ')',
+		'y3 <- c(' + paste(hetHistory, sep=", ") + ')',
+		'y4 <- c(' + paste(neutralCountHistory, sep=", ") + ')',
+		'y5 <- c(' + paste(neutHetHistory, sep=", ") + ')',
+		'y6 <- c(' + paste(m2CountHistory, sep=", ") + ')',
+		'y7 <- c(' + paste(m2HomozygousHistory, sep=", ") + ')',
+		'y8 <- c(' + paste(m2HeterozygousHistory, sep=", ") + ')',
+		'y9 <- c(' + paste(m2MeanFreqHistory, sep=", ") + ')',
+		'y10 <- c(' + paste(m2Load, sep=", ") + ')',
+		'y11 <- c(' + paste(inbreedingHistory, sep=", ") + ')',
+		'y12 <- c(' + paste(pedigreeFHistory, sep=", ") + ')',
+		
+		
+		
+		'png(filename="' + pngPath + '", width=12, height=7, units="in", res=150)',
+		
+		// Arrange graphs vertically
+		'par(mfrow=c(4,3), mar=c(4,4,3,1))',
+		
+		// Population graph
+		'plot(x, y,',
+		'type="b",',
+		'pch=16,',
+		'col="red",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Population Size",',
+		'main="Population Size Over Time",',
+		'ylim=c(0, max(1, max(y)*1.1)))',
+		'box()',
+		
+		// Average fitness graph
+		'plot(x, y2,',
+		'type="b",',
+		'pch=16,',
+		'col="blue",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Average Fitness",',
+		'main="Average Fitness Over Time",',
+		'ylim=c(0,1))',
+		'box()',
+		
+		// Heterozygosity graph
+		'plot(x, y3,',
+		'type="b",',
+		'pch=16,',
+		'col="darkgreen",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Mean Heterozygosity",',
+		'main="Neutral Heterozygosity Over Time")',
+		'box()',
+		
+		// Number of neutral mutation sites
+		'plot(x, y4,',
+		'type="b",',
+		'pch=16,',
+		'col="darkorange",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Number of Neutral Mutation Sites",',
+		'main="Neutral Mutation Sites Over Time")',
+		'box()',
+		
+		// Individual-based heterozygosity 
+		'plot(x, y5,',
+		'type="b",',
+		'pch=16,',
+		'col="purple",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Mean Individual Pi",',
+		'main="Individual-Based Neutral Heterozygosity Over Time")',
+		'box()',
+		
+		// Number of segregating m2 mutations
+		'plot(x, y6,',
+		'type="l",',
+		'col="darkred",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="m2 Count",',
+		'main="Segregating Deleterious Mutations")',
+		'box()',
+		
+		// Homozygous m2 copies
+		'plot(x, y7,',
+		'type="l",',
+		'col="red",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Homozygous Copies",',
+		'main="Homozygous Deleterious Mutations")',
+		'box()',
+		
+		// Heterozygous m2 copies
+		'plot(x, y8,',
+		'type="l",',
+		'col="blue",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Heterozygous Copies",',
+		'main="Heterozygous Deleterious Mutations")',
+		'box()',
+		
+		// Mean m2 allele frequency
+		'plot(x, y9,',
+		'type="l",',
+		'col="purple",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Mean Allele Frequency",',
+		'main="Mean Frequency of Deleterious Mutations")',
+		'box()',
+		
+		// Mean m2 allele frequency
+		'plot(x, y10,',
+		'type="l",',
+		'col="darkorange",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Mean weighted m2 load",',
+		'main="Deleterious Genetic Load")',
+		'box()',
+		
+		// Population inbreeding coefficient
+		'plot(x, y11,',
+		'type="l",',
+		'col="darkgreen",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Inbreeding Coefficient (F)",',
+		'main="Population Inbreeding Over Time")',
+		'abline(h=0, lty=2, col="gray")',
+		'box()',
+		
+		// Pedigree-based inbreeding coefficient
+		'plot(x, y12,',
+		'type="l",',
+		'col="darkblue",',
+		'lwd=2,',
+		'xlab="Generation",',
+		'ylab="Mean Pedigree F",',
+		'main="Pedigree Inbreeding of Newborns")',
+		'abline(h=0, lty=2, col="gray")',
+		'box()',
+		
+		
+		'dev.off()',
+		
+		'}', sep="\n");
+	
+	catn("DEBUG: currentPedigreeF = " + sim.getValue("currentPedigreeF"));
+	catn("DEBUG: pedigreeFHistory = " + pedigreeFHistory);
+	catn("DEBUG: pedigreeFHistory size = " + size(pedigreeFHistory));
+	catn("DEBUG: generations size = " + size(generations));
+	
+	//scriptPath = writeTempFile("plot_", ".R", rstr);
+	scriptPath = outPref + "_livePlots.R";
+	
+	writeFile(scriptPath, rstr);
+	
+	system(RSCRIPT, args=scriptPath);
+	catn("R SCRIPT LOCATION: " + scriptPath);
+	
+	
+	//system(RSCRIPT, args=scriptPath);
+	
+	//system(RSCRIPT, args=scriptPath);
+	//deleteFile(scriptPath);
+}
